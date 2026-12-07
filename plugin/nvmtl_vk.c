@@ -138,6 +138,10 @@ static const char *nvmtl_vk_icd_json(void) {
 // Local packaging adaptation (single bundle): on NVIDIA the Vulkan driver is the libvulkan_nouveau.dylib beside this
 // plugin image, so a plugin and its NVK always come from the same bundle (the installed one, or an isolated test copy).
 // An NVMTL_ICD_LIB override must still pass the release rule for library paths (nvmtl_code_path_allowed).
+// No NVK beside the plugin (the NullMoth package layout, which keeps it in /Library/GPUBundles/nvmtl): the package's
+// NVK, as upstream loads it. Without this fallback the plugin opened no driver, refused the Metal device, and WindowServer
+// stopped on a CoreDisplay assertion at every start (a boot that never reached the desktop).
+#define NVMTL_PACKAGE_NVIDIA_ICD "/Library/GPUBundles/nvmtl/libvulkan_nouveau.dylib"
 static const char *nvmtl_icd_lib_path(void);
 static pthread_once_t g_nvidia_icd_path_once = PTHREAD_ONCE_INIT;
 static char g_nvidia_icd_path[PATH_MAX];
@@ -149,8 +153,10 @@ static void nvmtl_nvidia_icd_path_init(void)
         return;
     }
     Dl_info own = {0};
-    if (dladdr((const void *)nvmtl_icd_lib_path, &own))
-        (void)nvmtl_icd_sibling_path(own.dli_fname, g_nvidia_icd_path, sizeof g_nvidia_icd_path);
+    if (dladdr((const void *)nvmtl_icd_lib_path, &own) &&
+        nvmtl_icd_sibling_path(own.dli_fname, g_nvidia_icd_path, sizeof g_nvidia_icd_path) == 0) return;
+    g_nvidia_icd_path[0] = 0;
+    (void)nvmtl_icd_regular_path(NVMTL_PACKAGE_NVIDIA_ICD, g_nvidia_icd_path, sizeof g_nvidia_icd_path);
 }
 static const char *nvmtl_icd_lib_path(void) {
     if (nvmtl_vk_vendor() == 0x10de) {
