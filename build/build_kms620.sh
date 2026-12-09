@@ -8,13 +8,16 @@ B=$(cd "${1:?work dir}" && pwd); JOBS=${JOBS:-6}; V=${NV_VERSION:-620.70.06}
 cd "$B/ogkm-$V/src/nvidia-modeset" || exit 2
 O=_out/Darwin_x86_64; mkdir -p "$O"
 make -n TARGET_OS=Darwin TARGET_ARCH=x86_64 NV_VERBOSE=1 2>/dev/null > "$B/kms-make-n.txt"
+# -mfunction-return=thunk-extern: NVIDIA's Makefile adds it when the compiler accepts it (TEST_CC_ARG). Xcode 16's clang
+# did not; Xcode 26's does, and every object then calls ___x86_return_thunk, a Linux kernel symbol XNU does not export,
+# so kmutil refused NVRM ("Failed to bind ___x86_return_thunk ... could not find a kext which exports this symbol").
 grep " -c " "$B/kms-make-n.txt" | python3 -c '
 import sys
 for l in sys.stdin:
     l = l.rstrip("\n")
     cc, rest = l.split(" ", 1)
     tool = {"cc": "clang", "c++": "clang++"}[cc]   # the DisplayPort library is C++
-    print(tool + " -arch x86_64 -mmacosx-version-min=15.0 -mkernel -DNV_DARWIN -fcf-protection=branch " + rest.replace(" -mcmodel=kernel", "").replace(" -fno-pic", ""))' > "$O/compile_cmds.sh"
+    print(tool + " -arch x86_64 -mmacosx-version-min=15.0 -mkernel -DNV_DARWIN -fcf-protection=branch " + rest.replace(" -mcmodel=kernel", "").replace(" -fno-pic", "").replace(" -mfunction-return=thunk-extern", ""))' > "$O/compile_cmds.sh"
 n=$(wc -l < "$O/compile_cmds.sh" | tr -d " "); echo "modeset compile commands: $n"
 # the identity string is a make step (user@host and the date); write the shipped wording instead
 printf '%s\n' 'const char  NV_KMS_ID[] = "nvidia id: NVIDIA UNIX Open Kernel Mode Setting Driver for x86_64 '"$V"' Release Build (NullMoth Systems)";' \
