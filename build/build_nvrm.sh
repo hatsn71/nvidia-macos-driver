@@ -74,6 +74,12 @@ xcrun clang++ -arch x86_64 -mmacosx-version-min=15.0 -fapple-kext -nostdlib -Xli
 bash "$HERE/warn_ceiling.sh" nvrm-link "$(grep -c 'warning' "$OUT/link.err")" "$OUT/link.err" || exit 4
 cp "$SRC/Info.plist" "$OUT/NVRM.kext/Contents/Info.plist"
 xcrun nm -u "$OUT/NVRM.kext/Contents/MacOS/NVRM" > "$OUT/imports.txt"
+# Linux kernel mitigation thunks (a compiler that accepts -mfunction-return / -mindirect-branch=thunk-extern) are not
+# exported by XNU: kmutil refuses the kext at install time, so the build stops here instead.
+if grep -E '___x86_(return|indirect)_thunk' "$OUT/imports.txt" >/dev/null; then
+  echo "STOP: NVRM imports Linux return/indirect thunks XNU does not export; rebuild the archives without thunk-extern:"
+  grep -E '___x86_(return|indirect)_thunk' "$OUT/imports.txt" | head -3; exit 1
+fi
 xcrun nm "$OUT/NVRM.kext/Contents/MacOS/NVRM" > "$OUT/symbols.txt"
 xcrun strip -S "$OUT/NVRM.kext/Contents/MacOS/NVRM"
 echo "NVRM $(shasum -a 256 "$OUT/NVRM.kext/Contents/MacOS/NVRM" | cut -c1-16) $(stat -f %z "$OUT/NVRM.kext/Contents/MacOS/NVRM") B uuid $(xcrun otool -l "$OUT/NVRM.kext/Contents/MacOS/NVRM" | awk '/LC_UUID/{getline; getline; print $2; exit}') from $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo "$SRC")"
